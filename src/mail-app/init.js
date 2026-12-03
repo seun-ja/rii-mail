@@ -38,6 +38,7 @@ import {
 import { updateAiAssistantAvailability } from "./ai-assistant.js";
 import { createReadSyncController } from "./read-sync.js";
 import { createAttachmentPreview } from "./attachments.js";
+import { createPdfPreview } from "./pdf-preview.js";
 import { getErrorMessage } from "../shared/errors.js";
 import {
   createComposerHtmlBody,
@@ -98,9 +99,12 @@ export function initializeMailApp({
   }
 
   let activeAttachmentPreview = null;
+  let activePdfPreview = null;
   let activeAttachmentContext = null;
 
   function closeAttachmentPreview() {
+    activePdfPreview?.dispose();
+    activePdfPreview = null;
     activeAttachmentPreview?.dispose();
     activeAttachmentPreview = null;
     activeAttachmentContext = null;
@@ -129,10 +133,8 @@ export function initializeMailApp({
       previewElement.src = activeAttachmentPreview.objectUrl;
       previewElement.alt = response.fileName || "Attachment preview";
     } else if (activeAttachmentPreview.kind === "pdf") {
-      previewElement = document.createElement("iframe");
-      previewElement.className = "attachment-preview-frame";
-      previewElement.src = activeAttachmentPreview.objectUrl;
-      previewElement.title = `Preview of ${response.fileName || "attachment"}`;
+      previewElement = document.createElement("div");
+      previewElement.className = "pdf-preview";
     } else if (activeAttachmentPreview.kind === "text") {
       previewElement = document.createElement("pre");
       previewElement.className = "attachment-preview-text";
@@ -146,6 +148,11 @@ export function initializeMailApp({
 
     dom.attachmentPreviewBodyEl.append(previewElement);
     dom.attachmentPreviewModalEl.classList.remove("hidden");
+    if (activeAttachmentPreview.kind === "pdf") {
+      activePdfPreview = createPdfPreview(
+        previewElement, activeAttachmentPreview.objectUrl, openEmailLink,
+      );
+    }
   }
   function openEmailLink(rawUrl) {
     const safeUrl = getSafeExternalUrl(rawUrl);
