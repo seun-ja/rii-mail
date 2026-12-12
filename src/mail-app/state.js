@@ -16,6 +16,8 @@ export function createInitialState() {
     activeFolder: "INBOX",
     selectedId: null,
     query: "",
+    searchResults: [],
+    isSearching: false,
     isAppReady: false,
     isLoadingEmails: false,
     emailPopulationProgress: 0,

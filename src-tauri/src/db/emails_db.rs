@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use chrono::{TimeZone, Utc};
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use tokio::fs;
 
 use crate::{
@@ -39,6 +39,176 @@ pub struct CachedPartRecord {
     pub part_id: i64,
     pub relative_path: String,
     pub byte_size: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SearchEmailRecord {
+    pub uid: i64,
+    pub mailbox: String,
+    pub subject: String,
+    pub sender_name: String,
+    pub sender_address: String,
+    pub preview: String,
+    pub internal_date: Option<i64>,
+    pub is_seen: bool,
+    pub is_starred: bool,
+    pub has_attachments: bool,
+}
+
+#[derive(FromRow)]
+struct SearchEmailRow {
+    uid: i64,
+    mailbox: String,
+    subject: Option<String>,
+    sender_name: Option<String>,
+    sender_address: Option<String>,
+    preview: Option<String>,
+    search_body: Option<String>,
+    internal_date: Option<i64>,
+    is_seen: bool,
+    is_starred: bool,
+    has_attachments: bool,
+}
+
+const UPSERT_EMAIL_SEARCH: &str = r#"
+    INSERT OR REPLACE INTO email_search_fts (
+        rowid, subject, participants, body, attachment_names, labels
+    )
+    SELECT
+        m.id,
+        COALESCE(m.subject, ''),
+        COALESCE((
+            SELECT group_concat(value, ' ')
+            FROM (
+                SELECT trim(COALESCE(a.name, '') || ' ' || a.address) AS value
+                FROM message_addresses a
+                WHERE a.message_id = m.id
+                ORDER BY a.kind, a.position
+            )
+        ), ''),
+        COALESCE(NULLIF(c.text_body, ''), NULLIF(c.html_body, ''), m.preview, ''),
+        COALESCE((
+            SELECT group_concat(filename, ' ')
+            FROM (
+                SELECT mp.filename AS filename
+                FROM mime_parts mp
+                WHERE mp.message_id = m.id
+                  AND mp.filename IS NOT NULL
+                ORDER BY mp.section
+            )
+        ), ''),
+        COALESCE((
+            SELECT group_concat(name, ' ')
+            FROM (
+                SELECT l.name AS name
+                FROM message_labels ml
+                JOIN labels l ON l.id = ml.label_id
+                WHERE ml.message_id = m.id
+                ORDER BY l.name
+            )
+        ), '')
+    FROM messages m
+    LEFT JOIN message_content c ON c.message_id = m.id
+    WHERE m.id = ?
+"#;
+
+async fn upsert_email_search(
+    transaction: &mut Transaction<'_, Sqlite>,
+    message_id: i64,
+) -> Result<(), Error> {
+    sqlx::query(UPSERT_EMAIL_SEARCH)
+        .bind(message_id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+fn parse_search_terms(value: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+
+    for character in value.chars().take(500) {
+        match character {
+            '"' => {
+                quoted = !quoted;
+                if !quoted && !current.trim().is_empty() {
+                    terms.push(current.trim().to_string());
+                    current.clear();
+                }
+            }
+            character if character.is_whitespace() && !quoted => {
+                if !current.trim().is_empty() {
+                    terms.push(current.trim().to_string());
+                    current.clear();
+                }
+            }
+            character if !character.is_control() => current.push(character),
+            _ => {}
+        }
+    }
+
+    if !current.trim().is_empty() {
+        terms.push(current.trim().to_string());
+    }
+
+    terms
+}
+
+pub(crate) fn build_fts_query(value: &str) -> Option<String> {
+    let terms = parse_search_terms(value);
+    if terms.is_empty() {
+        return None;
+    }
+
+    let prefix_last = !value.chars().last().is_some_and(char::is_whitespace);
+    Some(
+        terms
+            .iter()
+            .enumerate()
+            .map(|(index, term)| {
+                let escaped = term.replace('"', "\"\"");
+                let prefix = index + 1 == terms.len()
+                    && prefix_last
+                    && term
+                        .chars()
+                        .filter(|character| character.is_alphanumeric())
+                        .count()
+                        >= 2;
+                format!("\"{escaped}\"{}", if prefix { "*" } else { "" })
+            })
+            .collect::<Vec<_>>()
+            .join(" AND "),
+    )
+}
+
+fn search_snippet(body: &str, fallback: &str, terms: &[String]) -> String {
+    let normalized = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return fallback.chars().take(180).collect();
+    }
+
+    let lower = normalized.to_lowercase();
+    let match_char = terms
+        .iter()
+        .filter(|term| !term.is_empty())
+        .filter_map(|term| {
+            lower
+                .find(&term.to_lowercase())
+                .map(|byte_index| lower[..byte_index].chars().count())
+        })
+        .min();
+
+    let characters = normalized.chars().collect::<Vec<_>>();
+    let start = match_char.unwrap_or(0).saturating_sub(45);
+    let end = (start + 180).min(characters.len());
+    let excerpt = characters[start..end].iter().collect::<String>();
+    format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        excerpt,
+        if end < characters.len() { "…" } else { "" }
+    )
 }
 
 fn split_legacy_mailbox_key(mailbox_key: &str) -> Result<(&str, &str), Error> {
@@ -306,6 +476,8 @@ pub async fn populate_storage(
                 .await?;
             }
         }
+
+        upsert_email_search(&mut transaction, message_id).await?;
     }
 
     transaction.commit().await?;
@@ -450,6 +622,99 @@ pub async fn get_emails(
         .await?;
 
     Ok(rows.into_iter().map(db_message_to_complete).collect())
+}
+
+#[tracing::instrument(
+    name = "db.email.search",
+    skip(pool),
+    fields(query_length = query.chars().count(), limit),
+    err
+)]
+pub async fn search_email_records(
+    pool: &SqlitePool,
+    query: &str,
+    limit: u32,
+) -> Result<Vec<SearchEmailRecord>, Error> {
+    let Some(fts_query) = build_fts_query(query) else {
+        return Ok(Vec::new());
+    };
+    let terms = parse_search_terms(query);
+    let limit = i64::from(limit.clamp(1, 100));
+    let rows = sqlx::query_as::<_, SearchEmailRow>(
+        r#"
+        SELECT
+            m.uid,
+            mb.server_name AS mailbox,
+            m.subject,
+            sender.name AS sender_name,
+            sender.address AS sender_address,
+            m.preview,
+            COALESCE(NULLIF(c.text_body, ''), m.preview, '') AS search_body,
+            m.internal_date,
+            m.is_seen,
+            (
+                m.is_flagged OR EXISTS (
+                    SELECT 1
+                    FROM message_labels starred_ml
+                    JOIN labels starred_label ON starred_label.id = starred_ml.label_id
+                    WHERE starred_ml.message_id = m.id
+                      AND lower(starred_label.name) LIKE '%starred%'
+                )
+            ) AS is_starred,
+            EXISTS (
+                SELECT 1
+                FROM mime_parts mp
+                WHERE mp.message_id = m.id
+                  AND mp.disposition = 'attachment'
+            ) AS has_attachments
+        FROM email_search_fts
+        JOIN messages m ON m.id = email_search_fts.rowid
+        JOIN mailboxes mb ON mb.id = m.mailbox_id
+        LEFT JOIN message_content c ON c.message_id = m.id
+        LEFT JOIN message_addresses sender
+            ON sender.message_id = m.id
+           AND sender.kind = 'from'
+           AND sender.position = 0
+        WHERE email_search_fts MATCH ?
+        ORDER BY
+            bm25(email_search_fts, 8.0, 5.0, 1.0, 3.0, 2.0),
+            m.internal_date DESC,
+            m.id DESC
+        LIMIT ?
+        "#,
+    )
+    .bind(fts_query)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let fallback = row.preview.as_deref().unwrap_or("No preview available");
+            let preview = search_snippet(
+                row.search_body.as_deref().unwrap_or_default(),
+                fallback,
+                &terms,
+            );
+            SearchEmailRecord {
+                uid: row.uid,
+                mailbox: row.mailbox,
+                subject: row.subject.unwrap_or_else(|| "No Subject".to_string()),
+                sender_name: row
+                    .sender_name
+                    .unwrap_or_else(|| "Unknown Sender".to_string()),
+                sender_address: row
+                    .sender_address
+                    .unwrap_or_else(|| "unknown@local".to_string()),
+                preview,
+                internal_date: row.internal_date,
+                is_seen: row.is_seen,
+                is_starred: row.is_starred,
+                has_attachments: row.has_attachments,
+            }
+        })
+        .collect())
 }
 
 #[tracing::instrument(

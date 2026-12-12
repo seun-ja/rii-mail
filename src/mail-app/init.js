@@ -38,6 +38,7 @@ import {
 import { updateAiAssistantAvailability } from "./ai-assistant.js";
 import { createReadSyncController } from "./read-sync.js";
 import { createAttachmentPreview } from "./attachments.js";
+import { createSearchController } from "./search.js";
 import { getErrorMessage } from "../shared/errors.js";
 import {
   createComposerHtmlBody,
@@ -311,6 +312,13 @@ export function initializeMailApp({
   const sync = createSyncController(state, renderer, ui, invoke, storage, {
     reconcileEmails: readSync.reconcileEmails,
   });
+  const search = createSearchController(state, renderer, ui, invoke);
+
+  function getSelectedEmail() {
+    return renderer
+      .getVisibleEmails()
+      .find((mail) => mail.id === state.selectedId);
+  }
 
   function synchronizeOpenedEmail(email) {
     readSync.markAsRead(email);
@@ -345,6 +353,7 @@ export function initializeMailApp({
     disposed = true;
     state.isAppReady = false;
     closeAttachmentPreview();
+    search.dispose();
     notifications.dispose();
     renderer.dispose();
     cleanupListeners.splice(0).forEach((unlisten) => {
@@ -493,7 +502,7 @@ export function initializeMailApp({
   };
 
   async function loadMoreEmailsIfListEndVisible(batchSize = NEXT_BATCH_SIZE) {
-    if (state.activeFolder === "starred") {
+    if (state.query.trim() || state.activeFolder === "starred") {
       return;
     }
 
@@ -617,22 +626,54 @@ export function initializeMailApp({
     state.selectedId = target.dataset.id;
     renderer.renderList();
 
-    const selected = getEmails(state).find(
-      (mail) => mail.id === state.selectedId,
-    );
-    synchronizeOpenedEmail(selected);
+    const selected = getSelectedEmail();
+    if (!selected || !state.query.trim()) {
+      synchronizeOpenedEmail(selected);
+      return;
+    }
+    if (
+      typeof selected.textBody === "string" ||
+      typeof selected.htmlBody === "string"
+    ) {
+      synchronizeOpenedEmail(selected);
+      return;
+    }
+
+    const selectedId = selected.id;
+    void invoke("fetch_email_by_uid", {
+      uid: selected.uid,
+      mailbox: selected.folder,
+    })
+      .then((email) => {
+        if (disposed || !state.query.trim()) return;
+        const resultIndex = state.searchResults.findIndex(
+          (result) => result.id === selectedId,
+        );
+        if (resultIndex < 0) return;
+        state.searchResults[resultIndex] = email;
+        state.selectedId = email.id;
+        renderer.renderList();
+        synchronizeOpenedEmail(email);
+      })
+      .catch((error) => {
+        if (!disposed) {
+          ui.showMessage(
+            `Could not open this search result: ${getErrorMessage(error)}`,
+            true,
+          );
+        }
+      });
   });
 
   dom.searchInputEl.addEventListener("input", () => {
-    state.query = dom.searchInputEl.value;
-    renderer.renderList();
+    search.updateQuery(dom.searchInputEl.value);
   });
 
   dom.mailListEl.addEventListener("scroll", () => {
     const folderKey = getActiveBackendFolderKey(state);
     const pagination = getFolderPaginationState(state, folderKey);
 
-    if (state.isLoadingEmails || !pagination.hasMoreEmails) {
+    if (state.query.trim() || state.isLoadingEmails || !pagination.hasMoreEmails) {
       return;
     }
 
@@ -698,9 +739,7 @@ export function initializeMailApp({
       return;
     }
 
-    const selected = getEmails(state).find(
-      (mail) => mail.id === state.selectedId,
-    );
+    const selected = getSelectedEmail();
     if (!selected) {
       return;
     }
@@ -779,9 +818,7 @@ export function initializeMailApp({
     }
 
     const title = document.getElementById("compose-title").textContent;
-    const selected = getEmails(state).find(
-      (mail) => mail.id === state.selectedId,
-    );
+    const selected = getSelectedEmail();
     const storageKey = `riimail.detachedComposer.${Date.now()}`;
     const windowLabel = `composer-${Date.now()}`;
     const draft = {
@@ -988,9 +1025,7 @@ export function initializeMailApp({
       const useSelectedEmailContext = document.getElementById(
         "ai-use-selected-email-context",
       )?.checked;
-      const selected = getEmails(state).find(
-        (mail) => mail.id === state.selectedId,
-      );
+      const selected = getSelectedEmail();
 
       if (useSelectedEmailContext && !selected) {
         status.textContent = "Select an email to use it as reply context.";
@@ -1035,9 +1070,7 @@ export function initializeMailApp({
   });
 
   dom.spamCheckBtnEl.addEventListener("click", async () => {
-    const selected = getEmails(state).find(
-      (mail) => mail.id === state.selectedId,
-    );
+    const selected = getSelectedEmail();
 
     if (!selected) {
       ui.showMessage("Select an email first.", true);

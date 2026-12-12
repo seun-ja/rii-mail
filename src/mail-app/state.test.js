@@ -19,4 +19,6 @@ test("createInitialState returns expected defaults", () => {
   assert.equal(state.paginationByFolder.Trash.lastFetchSignature, null);
   assert.equal(state.allowFetch, true);
   assert.equal(state.isInitialSyncComplete, false);
+  assert.deepEqual(state.searchResults, []);
+  assert.equal(state.isSearching, false);
 });

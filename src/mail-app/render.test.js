@@ -269,6 +269,58 @@ test("renderList places the attachment indicator in the right-side metadata", ()
   assert.doesNotMatch(mailListEl.innerHTML, /mail-item-subject-row/);
 });
 
+test("global search renders backend hits instead of the loaded folder page", () => {
+  const cached = {
+    id: "cached-inbox",
+    folder: "INBOX",
+    senderName: "Cached",
+    subject: "Loaded page",
+    preview: "Not the result",
+    time: "09:00",
+  };
+  const result = {
+    id: "db-Sent-uid-77",
+    uid: 77,
+    folder: "Sent",
+    senderName: "Database",
+    subject: "Full database result",
+    preview: "Matched in an older body",
+    time: "08:00",
+    hasAttachments: true,
+  };
+  const state = {
+    ...createState(cached),
+    activeFolder: "INBOX",
+    query: "older body",
+    searchResults: [result],
+    isSearching: false,
+    isLoadingEmails: false,
+    totalEmailsByFolder: {},
+  };
+  const mailListEl = { innerHTML: "" };
+  const mailReaderEl = createReaderElement();
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    querySelector() {
+      return { textContent: "" };
+    },
+  };
+
+  try {
+    const renderer = createRenderer(state, { mailListEl, mailReaderEl });
+    renderer.renderList();
+    state.selectedId = result.id;
+    renderer.renderReader();
+  } finally {
+    globalThis.document = originalDocument;
+  }
+
+  assert.match(mailListEl.innerHTML, /Full database result/);
+  assert.doesNotMatch(mailListEl.innerHTML, /Loaded page/);
+  assert.match(mailListEl.innerHTML, /mail-item-attachment/);
+  assert.match(mailReaderEl.innerHTML, /Loading message/);
+});
+
 test("updateEmailReadState unbolds only the matching list item", () => {
   const email = { id: "message-target", read: false };
   const reader = createReaderElement();

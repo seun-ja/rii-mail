@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use arc_swap::ArcSwap;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use chrono::Utc;
+use chrono::{TimeZone, Utc};
 use lettre::{message::header::ContentType, Message, Transport};
 use sqlx::SqlitePool;
 use tauri::Manager as _;
@@ -17,8 +17,9 @@ use crate::{
     config::AppState,
     db::{
         cached_parts_for_eviction, cached_parts_size, get_attachment_record, get_cached_part,
-        get_emails, get_mailbox_uid_validity, populate_storage, reconcile_mailbox_uid_validity,
-        remove_cached_part, store_cached_part, AttachmentRecord, MailBox, Provider,
+        get_email_by_uid, get_emails, get_mailbox_uid_validity, populate_storage,
+        reconcile_mailbox_uid_validity, remove_cached_part, search_email_records,
+        store_cached_part, AttachmentRecord, MailBox, Provider,
     },
     email_cache::{CompleteEmail, FrontendEmail, StandardEmail},
     error::Error,
@@ -33,6 +34,28 @@ const ATTACHMENT_CACHE_LIMIT_BYTES: i64 = 256 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct FetchEmailsResponse {
     pub emails: Vec<FrontendEmail>,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchEmailHit {
+    pub id: String,
+    pub uid: u32,
+    pub folder: String,
+    pub sender_name: String,
+    pub email_from: String,
+    pub subject: String,
+    pub preview: String,
+    pub time: String,
+    pub starred: bool,
+    pub read: bool,
+    pub has_attachments: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchEmailsResponse {
+    pub emails: Vec<SearchEmailHit>,
 }
 
 #[derive(serde::Serialize)]
@@ -244,6 +267,74 @@ pub async fn fetch_emails(
     .await?;
 
     Ok(FetchEmailsResponse { emails })
+}
+
+#[tauri::command]
+#[tracing::instrument(
+    name = "command.email.search",
+    skip(app),
+    fields(query_length = query.chars().count(), limit),
+    err
+)]
+pub async fn search_emails(
+    app: tauri::AppHandle,
+    query: String,
+    limit: Option<u32>,
+) -> Result<SearchEmailsResponse, Error> {
+    let state = app.state::<ArcSwap<AppState>>();
+    let current_state = state.load();
+    let initialized = current_state.state();
+    let records =
+        search_email_records(&initialized.sqlite_pool, &query, limit.unwrap_or(50)).await?;
+    let mut emails = Vec::with_capacity(records.len());
+
+    for record in records {
+        let uid = u32::try_from(record.uid)
+            .map_err(|_| Error::Other("Search returned an invalid email UID".to_string()))?;
+        let folder = record.mailbox;
+        let time = record
+            .internal_date
+            .and_then(|timestamp| Utc.timestamp_millis_opt(timestamp).single())
+            .map(|date| date.format("%b %d %H:%M").to_string())
+            .unwrap_or_else(|| "Unknown".to_string());
+
+        emails.push(SearchEmailHit {
+            id: format!("db-{folder}-uid-{uid}"),
+            uid,
+            folder,
+            sender_name: record.sender_name,
+            email_from: record.sender_address,
+            subject: record.subject,
+            preview: record.preview,
+            time,
+            starred: record.is_starred,
+            read: record.is_seen,
+            has_attachments: record.has_attachments,
+        });
+    }
+
+    Ok(SearchEmailsResponse { emails })
+}
+
+#[tauri::command]
+#[tracing::instrument(name = "command.email.fetch_one", skip(app), fields(uid, mailbox), err)]
+pub async fn fetch_email_by_uid(
+    app: tauri::AppHandle,
+    uid: u32,
+    mailbox: String,
+) -> Result<FrontendEmail, Error> {
+    let state = app.state::<ArcSwap<AppState>>();
+    let current_state = state.load();
+    let initialized = current_state.state();
+    let mailbox = MailBox::from(mailbox);
+    let folder = mailbox.as_ref().to_string();
+    let mailbox_key = format!("{}_{}", initialized.accounts[0].provider.as_ref(), folder);
+    let email = get_email_by_uid(&initialized.sqlite_pool, &mailbox_key, uid)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let mut frontend = email.into_frontend(format!("db-{folder}-uid-{uid}"));
+    frontend.folder = folder;
+    Ok(frontend)
 }
 
 #[tauri::command]

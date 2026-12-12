@@ -22,8 +22,9 @@ use crate::{
     config::{AppState, StartupStatusCache},
     handlers::{
         check_app_status, config_setup, connect_chatgpt, connect_gemini, connect_ollama,
-        enable_main_window_controls, fetch_emails, finish_startup, get_email_attachment,
-        get_signature, login, logout_with_state, open_main_window, rater, set_signature,
+        enable_main_window_controls, fetch_email_by_uid, fetch_emails, finish_startup,
+        get_email_attachment, get_signature, login, logout_with_state, open_main_window, rater,
+        search_emails, set_signature,
     },
 };
 
@@ -293,6 +294,7 @@ pub async fn run() {
             connect_chatgpt,
             connect_gemini,
             connect_ollama,
+            fetch_email_by_uid,
             fetch_emails,
             finish_startup,
             get_email_attachment,
@@ -302,6 +304,7 @@ pub async fn run() {
             rater,
             refresh_emails_handler,
             save_email_attachment,
+            search_emails,
             send_email,
             set_email_read,
             set_signature,

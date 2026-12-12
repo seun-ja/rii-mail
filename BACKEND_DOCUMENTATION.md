@@ -818,6 +818,18 @@ Important current behavior:
 - the frontend uses it for pagination and bootstrap reads
 - **returns `totalEmails` count**: queries the actual row count from the mailbox table using `get_table_row_count()` and includes it in the response, eliminating the need for hardcoded email counts in the frontend
 
+### `search_emails`
+
+Used by `src/mail-app/search.js`.
+
+Searches the complete local SQLite mail cache rather than the frontend's loaded page. A
+contentless-delete FTS5 index is keyed by `messages.id` and covers subjects, participants,
+decoded bodies, labels, and attachment filenames. Results use weighted BM25 ranking and return
+compact list metadata; opening a result calls `fetch_email_by_uid` to load its complete content.
+
+The index is backfilled by migration `0003_fts5-virtual-table.sql`, updated in the same transaction
+as new mail, and pruned by a message-delete trigger.
+
 ### `refresh_emails_handler`
 
 Used by `src/mail-app/sync.js`.

@@ -1,7 +1,8 @@
 use crate::{
     db::{
-        check_email_db_empty, cleanup, db_pool, ensure_account, ensure_mailbox, get_email_by_uid,
-        get_emails, get_last_uid, init_db, populate_storage, set_email_read_states, set_last_uid,
+        build_fts_query, check_email_db_empty, cleanup, db_pool, ensure_account, ensure_mailbox,
+        get_email_by_uid, get_emails, get_last_uid, init_db, populate_storage,
+        search_email_records, set_email_read_states, set_last_uid,
     },
     email_cache::{encode_cached_email_content, EmailAttachment, EmailContent, StandardEmail},
 };
@@ -224,6 +225,131 @@ async fn duplicate_uid_updates_read_state_without_replacing_content() {
 
     pool.close().await;
     let _ = std::fs::remove_dir_all(app_dir);
+}
+
+#[tokio::test]
+async fn full_text_search_covers_subject_sender_body_labels_and_attachments() {
+    let (app_dir, pool) = test_pool("full-text-fields").await;
+    let content = EmailContent {
+        subject: "Quarterly budget".to_string(),
+        sender_name: "Ada Finance".to_string(),
+        email_from: "ada@example.com".to_string(),
+        cc: Some(vec![(
+            "Operations".to_string(),
+            "ops@example.com".to_string(),
+        )]),
+        preview: "The forecast is attached".to_string(),
+        html_body: String::new(),
+        text_body: "The confidential forecast mentions the heliotrope initiative.".to_string(),
+        attachments: vec![EmailAttachment {
+            id: 0,
+            part_id: "2".to_string(),
+            file_name: "north-star-forecast.pdf".to_string(),
+            content_type: "application/pdf".to_string(),
+            size: 100,
+            data: Vec::new(),
+        }],
+        parts: Vec::new(),
+        raw_message: String::new(),
+    };
+    populate_storage(
+        &pool,
+        vec![StandardEmail {
+            uid: Some(90),
+            date: Some(parse_date("2026-01-03T09:00:00+00:00")),
+            body: Some(encode_cached_email_content(&content).unwrap()),
+            labels: Some(vec!["Project Phoenix".to_string()]),
+            read: false,
+        }],
+        "gmail_INBOX",
+    )
+    .await
+    .unwrap();
+
+    for query in [
+        "Quarterly budget",
+        "Ada Finance",
+        "ops@example.com",
+        "heliotrope",
+        "north-star-forecast",
+        "Project Phoenix",
+    ] {
+        let hits = search_email_records(&pool, query, 20).await.unwrap();
+        assert_eq!(hits.len(), 1, "query should match: {query}");
+        assert_eq!(hits[0].uid, 90);
+    }
+
+    let body_hit = search_email_records(&pool, "heliotrope", 20).await.unwrap();
+    assert!(body_hit[0].preview.contains("heliotrope"));
+    assert!(body_hit[0].has_attachments);
+
+    pool.close().await;
+    let _ = std::fs::remove_dir_all(app_dir);
+}
+
+#[tokio::test]
+async fn full_text_search_prefers_subject_matches_and_removes_deleted_messages() {
+    let (app_dir, pool) = test_pool("full-text-ranking-delete").await;
+    populate_storage(
+        &pool,
+        vec![
+            email(
+                1,
+                "2026-01-01T09:00:00+00:00",
+                "Orchid roadmap",
+                false,
+            ),
+            StandardEmail {
+                uid: Some(2),
+                date: Some(parse_date("2026-01-02T09:00:00+00:00")),
+                body: Some(
+                    b"Subject: Meeting notes\r\nFrom: Person <person@example.com>\r\n\r\nThe Orchid roadmap was discussed in detail."
+                        .to_vec(),
+                ),
+                labels: Some(vec!["\\Inbox".to_string()]),
+                read: false,
+            },
+        ],
+        "gmail_INBOX",
+    )
+    .await
+    .unwrap();
+
+    let hits = search_email_records(&pool, "Orchid roadmap", 20)
+        .await
+        .unwrap();
+    assert_eq!(hits[0].uid, 1);
+
+    sqlx::query(
+        "DELETE FROM messages WHERE mailbox_id = (SELECT id FROM mailboxes WHERE server_name = 'INBOX') AND uid = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let remaining = search_email_records(&pool, "Orchid roadmap", 20)
+        .await
+        .unwrap();
+    assert!(remaining.iter().all(|hit| hit.uid != 1));
+
+    pool.close().await;
+    let _ = std::fs::remove_dir_all(app_dir);
+}
+
+#[test]
+fn full_text_query_builder_quotes_user_syntax_and_supports_prefixes() {
+    assert_eq!(
+        build_fts_query("project phoenix").as_deref(),
+        Some("\"project\" AND \"phoenix\"*")
+    );
+    assert_eq!(
+        build_fts_query("\"quarterly report\"").as_deref(),
+        Some("\"quarterly report\"*")
+    );
+    assert_eq!(
+        build_fts_query("alpha OR beta").as_deref(),
+        Some("\"alpha\" AND \"OR\" AND \"beta\"*")
+    );
+    assert_eq!(build_fts_query("  \"  "), None);
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use chrono::{TimeZone as _, Utc};
 
 use crate::{
-    db::{get_emails, init_db, populate_storage, set_last_uid},
+    db::{get_emails, init_db, populate_storage, search_email_records, set_last_uid},
     email_cache::{encode_cached_email_content, EmailAttachment, EmailContent, StandardEmail},
 };
 
@@ -108,6 +108,12 @@ async fn load_100k_mailbox() {
     .expect("deep production page should load");
     let deep_page_elapsed = deep_page_started.elapsed();
 
+    let search_started = Instant::now();
+    let search_results = search_email_records(&pool, "sender-99999@example.com", 20)
+        .await
+        .expect("full-text search should complete");
+    let search_elapsed = search_started.elapsed();
+
     let message_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
         .fetch_one(&pool)
         .await
@@ -132,7 +138,7 @@ async fn load_100k_mailbox() {
     let _ = std::fs::remove_dir_all(&app_dir);
 
     println!(
-        "100k load test: ingest={ingestion_elapsed:?}, first_page={first_page_elapsed:?}, deep_page={deep_page_elapsed:?}, db={:.1} MiB, attachments={attachment_count}",
+        "100k load test: ingest={ingestion_elapsed:?}, first_page={first_page_elapsed:?}, deep_page={deep_page_elapsed:?}, search={search_elapsed:?}, db={:.1} MiB, attachments={attachment_count}",
         database_bytes as f64 / (1024.0 * 1024.0),
     );
 
@@ -141,6 +147,8 @@ async fn load_100k_mailbox() {
     assert_eq!(cached_payload_count, 0, "sync must not cache payload bytes");
     assert_eq!(first_page.len(), FIRST_PAGE_SIZE as usize);
     assert_eq!(deep_page.len(), FIRST_PAGE_SIZE as usize);
+    assert_eq!(search_results.len(), 1);
+    assert_eq!(search_results[0].uid, 99_999);
     assert!(
         ingestion_elapsed
             <= duration_budget("RIIMAIL_LOAD_INGEST_BUDGET_MS", Duration::from_secs(180)),
@@ -155,6 +163,10 @@ async fn load_100k_mailbox() {
         deep_page_elapsed
             <= duration_budget("RIIMAIL_LOAD_DEEP_PAGE_BUDGET_MS", Duration::from_secs(3)),
         "deep page exceeded its budget: {deep_page_elapsed:?}"
+    );
+    assert!(
+        search_elapsed <= duration_budget("RIIMAIL_LOAD_SEARCH_BUDGET_MS", Duration::from_secs(1)),
+        "full-text search exceeded its budget: {search_elapsed:?}"
     );
     assert!(
         database_bytes <= 512 * 1024 * 1024,

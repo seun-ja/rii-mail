@@ -32,7 +32,11 @@ export function createRenderer(state, dom, openEmailLink) {
   }
 
   function getVisibleEmails() {
-    const query = state.query.trim().toLowerCase();
+    const query = String(state.query ?? "").trim().toLowerCase();
+    if (query) {
+      return Array.isArray(state.searchResults) ? state.searchResults : [];
+    }
+
     const inFolder = getEmails(state).filter((mail) => {
       if (state.activeFolder === "starred") {
         return mail.starred;
@@ -40,19 +44,11 @@ export function createRenderer(state, dom, openEmailLink) {
 
       return (
         String(mail.folder || "").toLowerCase() ===
-        state.activeFolder.toLowerCase()
+        String(state.activeFolder || mail.folder || "").toLowerCase()
       );
     });
 
-    if (!query) {
-      return inFolder;
-    }
-
-    return inFolder.filter((mail) => {
-      const haystack =
-        `${mail.senderName} ${mail.subject} ${mail.preview}`.toLowerCase();
-      return haystack.includes(query);
-    });
+    return inFolder;
   }
 
   function updateCounts() {
@@ -93,7 +89,10 @@ export function createRenderer(state, dom, openEmailLink) {
 
   function renderReader() {
     dispose();
-    const selected = getEmails(state).find(
+    const readerEmails = String(state.query ?? "").trim()
+      ? state.searchResults ?? []
+      : getEmails(state);
+    const selected = readerEmails.find(
       (mail) => mail.id === state.selectedId,
     );
 
@@ -103,6 +102,21 @@ export function createRenderer(state, dom, openEmailLink) {
         <div>
           <h2>No email selected</h2>
           <p>Select an email from the list to preview details.</p>
+        </div>
+      `;
+      return;
+    }
+
+    if (
+      String(state.query ?? "").trim() &&
+      typeof selected.textBody !== "string" &&
+      typeof selected.htmlBody !== "string"
+    ) {
+      dom.mailReaderEl.className = "mail-reader empty-state";
+      dom.mailReaderEl.innerHTML = `
+        <div>
+          <h2>Loading message...</h2>
+          <p>Opening this result from the local mail database.</p>
         </div>
       `;
       return;
@@ -290,7 +304,16 @@ export function createRenderer(state, dom, openEmailLink) {
     const visibleEmails = getVisibleEmails();
 
     if (visibleEmails.length === 0) {
-      if (state.isLoadingEmails) {
+      if (state.isSearching) {
+        dom.mailListEl.innerHTML = `
+          <li class="mail-item">
+            <div class="mail-item-content">
+              <div class="mail-item-subject">Searching all mail...</div>
+              <div class="mail-item-preview">Checking the complete local mailbox index.</div>
+            </div>
+          </li>
+        `;
+      } else if (!String(state.query ?? "").trim() && state.isLoadingEmails) {
         const syncLabel =
           state.syncProgressPercent > 0
             ? `Syncing... ${state.syncProgressPercent}%`
@@ -321,7 +344,7 @@ export function createRenderer(state, dom, openEmailLink) {
     }
 
     if (!visibleEmails.some((mail) => mail.id === state.selectedId)) {
-      state.selectedId = visibleEmails[0].id;
+      state.selectedId = state.query.trim() ? null : visibleEmails[0].id;
     }
 
     dom.mailListEl.innerHTML = visibleEmails
@@ -339,7 +362,7 @@ export function createRenderer(state, dom, openEmailLink) {
                 <span class="mail-item-sender">${escapeHtml(mail.senderName || "Unknown sender")}</span>
                 <span class="mail-item-trailing">
                   <span class="mail-item-time">${escapeHtml(mail.time)}</span>
-                  ${getPreviewableAttachments(mail).length > 0 ? '<span class="mail-item-attachment" aria-label="Has attachments" title="Has attachments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 12.5 14 7a3 3 0 0 1 4.2 4.2l-7.3 7.3a5 5 0 0 1-7.1-7.1l7.4-7.4" /></svg></span>' : ""}
+                  ${mail.hasAttachments || getPreviewableAttachments(mail).length > 0 ? '<span class="mail-item-attachment" aria-label="Has attachments" title="Has attachments"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 12.5 14 7a3 3 0 0 1 4.2 4.2l-7.3 7.3a5 5 0 0 1-7.1-7.1l7.4-7.4" /></svg></span>' : ""}
                 </span>
               </div>
               <div class="mail-item-subject">${escapeHtml(mail.subject || "(No subject)")}</div>

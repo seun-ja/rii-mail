@@ -54,6 +54,7 @@ async fn init_db_runs_the_standard_schema_migration() {
         "drafts",
         "draft_addresses",
         "draft_attachments",
+        "email_search_fts",
     ];
     for table in expected {
         let exists: bool = sqlx::query_scalar(

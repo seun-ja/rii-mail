@@ -7,9 +7,12 @@ pub use emails_db::{
     ensure_mailbox, get_attachment_record, get_cached_part, get_email_by_uid, get_emails,
     get_last_uid, get_mailbox_uid_validity, populate_inbox_folder_count,
     populate_sent_folder_count, populate_storage, reconcile_mailbox_uid_validity,
-    remove_cached_part, set_email_read, set_email_read_states, set_last_uid, store_cached_part,
-    AttachmentRecord, CachedPartRecord,
+    remove_cached_part, search_email_records, set_email_read, set_email_read_states, set_last_uid,
+    store_cached_part, AttachmentRecord, CachedPartRecord, SearchEmailRecord,
 };
+
+#[cfg(test)]
+pub(crate) use emails_db::build_fts_query;
 
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous},

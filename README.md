@@ -15,6 +15,7 @@ To get started, you will need to configure your local environment:
 
 - Connects to an IMAP account (for example Gmail or Yahoo)
 - Syncs and caches Inbox, Sent, and server Spam/Junk mailbox data locally
+- Searches all locally cached mail by subject, participants, body, labels, and attachment names using SQLite FTS5
 - Displays a desktop inbox experience
 - Runs spam/phishing rating locally through PyO3, PyTorch, and Transformers; high-confidence spam found during Inbox refresh is moved to the server Spam/Junk mailbox
 - Persists config and login state between launches
