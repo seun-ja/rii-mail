@@ -982,6 +982,31 @@ pub(crate) fn incremental_uid_search_query(last_uid: u32) -> String {
     format!("UID {}:*", last_uid.saturating_add(1))
 }
 
+fn emit_mailbox_update(
+    app: &tauri::AppHandle,
+    mailbox: &MailBox,
+    provider: &Provider,
+    new_emails_count: usize,
+    total_emails: u32,
+    read_state_updates: &[(u32, bool)],
+) {
+    if let Err(error) = app.emit(
+        "emails-updated",
+        serde_json::json!({
+            "mailbox": mailbox.as_ref(),
+            "provider": provider.as_ref(),
+            "newEmailsCount": new_emails_count,
+            "totalEmails": total_emails,
+            "readStateUpdates": read_state_updates
+                .iter()
+                .map(|(uid, read)| serde_json::json!({ "uid": uid, "read": read }))
+                .collect::<Vec<_>>(),
+        }),
+    ) {
+        tracing::warn!(?error, "Failed to notify frontend about mailbox updates");
+    }
+}
+
 #[tracing::instrument(
     name = "imap.sync.incremental",
     skip_all,
@@ -1034,21 +1059,14 @@ pub async fn fetch_latest(
         tracing::info!("Mailbox already up to date");
 
         if !read_state_updates.is_empty() {
-            if let Err(error) = app.emit(
-                "emails-updated",
-                serde_json::json!({
-                    "mailbox": mailbox.as_ref(),
-                    "provider": provider.as_ref(),
-                    "newEmailsCount": 0,
-                    "totalEmails": total_emails,
-                    "readStateUpdates": read_state_updates
-                        .iter()
-                        .map(|(uid, read)| serde_json::json!({ "uid": uid, "read": read }))
-                        .collect::<Vec<_>>(),
-                }),
-            ) {
-                tracing::warn!(?error, "Failed to notify frontend about read-state updates");
-            }
+            emit_mailbox_update(
+                &app,
+                mailbox,
+                provider,
+                0,
+                total_emails,
+                &read_state_updates,
+            );
         }
 
         return Ok(FetchResult::Fetched {
@@ -1174,21 +1192,14 @@ pub async fn fetch_latest(
     set_last_uid(pool, &table_name, highest_uid).await?;
 
     if inserted_count > 0 || !read_state_updates.is_empty() {
-        if let Err(error) = app.emit(
-            "emails-updated",
-            serde_json::json!({
-                "mailbox": mailbox.as_ref(),
-                "provider": provider.as_ref(),
-                "newEmailsCount": inserted_count,
-                "totalEmails": total_emails,
-                "readStateUpdates": read_state_updates
-                    .iter()
-                    .map(|(uid, read)| serde_json::json!({ "uid": uid, "read": read }))
-                    .collect::<Vec<_>>(),
-            }),
-        ) {
-            tracing::warn!(?error, "Failed to notify frontend about mailbox updates");
-        }
+        emit_mailbox_update(
+            &app,
+            mailbox,
+            provider,
+            inserted_count,
+            total_emails,
+            &read_state_updates,
+        );
     }
 
     // A click can arrive immediately: only publish notifications after the
