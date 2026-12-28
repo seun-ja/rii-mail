@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Apply an ad-hoc signature to all native code and the enclosing app bundle."""
+"""Apply the persistent RiiMail code-signing identity to the app bundle."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
+import os
 from pathlib import Path
+
+DEFAULT_IDENTITY = "RiiMail Self-Signed Code Signing"
 
 
 def is_macho(path: Path) -> bool:
@@ -24,6 +27,20 @@ def main() -> int:
     app = Path(sys.argv[1]).resolve()
     if not app.is_dir() or app.suffix != ".app":
         raise RuntimeError(f"not an app bundle: {app}")
+    identity = os.environ.get("RIIMAIL_SIGNING_IDENTITY", DEFAULT_IDENTITY).strip()
+    if not identity:
+        raise RuntimeError("RIIMAIL_SIGNING_IDENTITY must not be empty")
+
+    certificate = subprocess.run(
+        ["security", "find-certificate", "-c", identity, "-p"],
+        check=True,
+        text=True,
+        capture_output=True,
+    ).stdout
+    if not certificate:
+        raise RuntimeError(
+            f"code-signing certificate not found in the login keychain: {identity}"
+        )
 
     for metadata in app.rglob(".DS_Store"):
         metadata.unlink()
@@ -35,7 +52,7 @@ def main() -> int:
     )
     for path in native_files:
         _ = subprocess.run(
-            ["codesign", "--force", "--sign", "-", "--timestamp=none", str(path)],
+            ["codesign", "--force", "--sign", identity, "--timestamp=none", str(path)],
             check=True,
             stdout=subprocess.DEVNULL,
         )
@@ -46,13 +63,16 @@ def main() -> int:
             "--force",
             "--deep",
             "--sign",
-            "-",
+            identity,
             "--timestamp=none",
             str(app),
         ],
         check=True,
     )
-    print(f"Ad-hoc signed {len(native_files)} Mach-O files and {app}")
+    print(
+        f"Signed {len(native_files)} Mach-O files and {app} "
+        f"with identity {identity}"
+    )
     return 0
 
 

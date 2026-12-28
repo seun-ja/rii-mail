@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import plistlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -94,6 +95,26 @@ def audit(app: Path) -> None:
 
     _ = subprocess.run(
         ["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)],
+        check=True,
+    )
+    details_result = subprocess.run(
+        ["codesign", "-dv", "--verbose=4", str(app)],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    details = details_result.stdout + details_result.stderr
+    if "Signature=adhoc" in details or "Authority=" not in details:
+        raise RuntimeError("app bundle is ad-hoc signed or has no signing authority")
+    identity = os.environ.get(
+        "RIIMAIL_SIGNING_IDENTITY", "RiiMail Self-Signed Code Signing"
+    ).strip()
+    if identity not in details:
+        raise RuntimeError(
+            f"app bundle is not signed with the expected identity: {identity}"
+        )
+    _ = subprocess.run(
+        ["codesign", "-d", "-r-", str(app)],
         check=True,
     )
     print(f"Audited {len(native_files)} Mach-O files in {app}")

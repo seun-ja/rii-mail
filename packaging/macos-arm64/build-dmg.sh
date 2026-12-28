@@ -56,6 +56,22 @@ fi
 
 printf 'Installer output: %s\n' "$DMG"
 
+export RIIMAIL_SIGNING_IDENTITY="${RIIMAIL_SIGNING_IDENTITY:-RiiMail Self-Signed Code Signing}"
+if ! security find-certificate -c "$RIIMAIL_SIGNING_IDENTITY" >/dev/null 2>&1; then
+    echo "Error: missing code-signing certificate '$RIIMAIL_SIGNING_IDENTITY'." >&2
+    echo "Generate and install it using docs/macos-code-signing.md." >&2
+    exit 1
+fi
+SIGNING_PROBE=$(mktemp "${TMPDIR:-/tmp}/riimail-signing-probe.XXXXXX")
+cp /usr/bin/true "$SIGNING_PROBE"
+if ! codesign --force --sign "$RIIMAIL_SIGNING_IDENTITY" --timestamp=none "$SIGNING_PROBE" >/dev/null 2>&1; then
+    rm -f "$SIGNING_PROBE"
+    echo "Error: the private key for '$RIIMAIL_SIGNING_IDENTITY' is unavailable or cannot sign." >&2
+    echo "Import the P12 on this developer/build Mac using docs/macos-code-signing.md." >&2
+    exit 1
+fi
+rm -f "$SIGNING_PROBE"
+
 python3 "$SCRIPT_DIR/scripts/prepare-runtime.py"
 
 export PYO3_CONFIG_FILE="$BUILD_DIR/pyo3-config.txt"
