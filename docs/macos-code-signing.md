@@ -63,7 +63,12 @@ Do not generate a new certificate for updates. Back up the P12 and a copy of
 the certificate/password in an encrypted password manager or encrypted
 removable media.
 
-## Install on another Mac
+## Install on another developer/build Mac
+
+The P12 and private key belong only to developers or build machines that create
+RiiMail releases. Do not transfer or distribute them to RiiMail end users.
+End users receive only the signed application bundle; they do not need to
+import the P12 or private key.
 
 1. Transfer the P12 through an approved encrypted channel.
 2. Import it into the login keychain:
@@ -104,12 +109,15 @@ npm run build:macos-intel
 
 The build:
 
-1. refuses to build unless the certificate identity is available;
+1. refuses to build unless the certificate and corresponding private key can sign;
 2. uses Tauri's native `signingIdentity`;
 3. signs each discovered Mach-O component;
 4. deep-signs the final `RiiMail.app`;
 5. verifies the app and rejects an ad-hoc signature;
 6. creates the DMG after the app is signed.
+
+The resulting `RiiMail.app` bundle is signed. The outer DMG disk image is not
+signed by this process.
 
 To use a separately managed stable identity name:
 
@@ -173,6 +181,24 @@ existing users may receive one prompt, or may need to sign out and log in once
 after the first persistent-signed update to recreate the item. Existing
 service name `com.seunaminu.riimail`, lowercase account identifier, password
 format, and migration behavior are unchanged.
+
+### Migration test from an ad-hoc build
+
+This test has not been claimed as completed until it is run with the actual
+previously published ad-hoc RiiMail build and a preserved test credential:
+
+1. Install the previously published ad-hoc-signed RiiMail build.
+2. Store a test email credential in the existing Keychain service and account.
+3. Record the existing item and do not delete or recreate it.
+4. Install the new self-signed build and launch it.
+5. Attempt to retrieve the same credential.
+6. Record whether macOS requests Keychain authorization.
+7. If access is approved, repeat the retrieval and install a subsequent
+   self-signed version B to confirm that access remains available.
+
+Do not report migration as seamless unless this migration test is observed
+on the actual prior ad-hoc build. The result may be a one-time prompt,
+continued denial, or automatic reuse depending on the existing item ACL.
 
 ## Backup and restore
 
