@@ -261,7 +261,6 @@ def main() -> int:
         if not libomp.is_file():
             raise RuntimeError(f"torch wheel does not contain {libomp}")
         run(["install_name_tool", "-id", "@rpath/libomp.dylib", str(libomp)])
-        run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(libomp)])
         verify_staged_runtime(python_home / "bin/python3.12", python_home)
 
         _ = shutil.copy2(runtime / "lib" / DYLIB_NAME, staged / DYLIB_NAME)

@@ -127,7 +127,6 @@ def prepare_intel_native_libraries(site_packages: Path) -> None:
         if not dylib.is_file():
             raise RuntimeError(f"required bundled library is missing: {dylib}")
         run(["install_name_tool", "-id", f"@rpath/{dylib.name}", str(dylib)])
-        run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(dylib)])
 
     charset_extensions = sorted((site_packages / "charset_normalizer").glob("*.so"))
     if not charset_extensions:
@@ -136,16 +135,6 @@ def prepare_intel_native_libraries(site_packages: Path) -> None:
         thinned = extension.with_suffix(extension.suffix + ".x86_64")
         run(["lipo", str(extension), "-thin", "x86_64", "-output", str(thinned)])
         _ = thinned.replace(extension)
-        run(
-            [
-                "codesign",
-                "--force",
-                "--sign",
-                "-",
-                "--timestamp=none",
-                str(extension),
-            ]
-        )
 
 
 def verify_staged_runtime(interpreter: Path, python_home: Path) -> None:

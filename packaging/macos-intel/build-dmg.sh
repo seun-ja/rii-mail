@@ -56,6 +56,13 @@ fi
 
 printf 'Installer output: %s\n' "$DMG"
 
+export RIIMAIL_SIGNING_IDENTITY="${RIIMAIL_SIGNING_IDENTITY:-RiiMail Self-Signed Code Signing}"
+if ! security find-certificate -c "$RIIMAIL_SIGNING_IDENTITY" >/dev/null 2>&1; then
+    echo "Error: missing code-signing identity '$RIIMAIL_SIGNING_IDENTITY'." >&2
+    echo "Generate and install it using docs/macos-code-signing.md." >&2
+    exit 1
+fi
+
 python3 "$SCRIPT_DIR/scripts/prepare-runtime.py"
 
 export PYO3_CONFIG_FILE="$BUILD_DIR/pyo3-config.txt"

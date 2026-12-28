@@ -174,7 +174,7 @@ src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/RiiMail_0.1.0_aarch64.d
 src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/RiiMail_0.1.0_x86_64.dmg
 ```
 
-The generated DMG is ad-hoc signed for local testing. Public distribution still requires your Apple Developer ID signing identity and notarization to avoid Gatekeeper warnings on downloaded builds.
+The generated DMG contains an app signed with the persistent local identity `RiiMail Self-Signed Code Signing`. Set up that identity using [macOS code signing](docs/macos-code-signing.md). This self-signed certificate is not an Apple Developer ID and is not notarized; it does not provide Apple/Gatekeeper trust outside machines that explicitly trust it.
 
 ### macOS mail notifications
 
