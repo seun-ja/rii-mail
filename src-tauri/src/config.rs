@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    auth::AppleKeychainManager,
+    auth::PasswordManager,
     db::Provider,
     error::{Error, ErrorMessage},
     llm::{Email, LocalInference},
@@ -223,7 +223,7 @@ pub enum AppState {
     Fresh,
 }
 
-/// Coordinates startup status requests so the Keychain is read at most once
+/// Coordinates startup status requests so the password manager is read at most once
 /// while the app is determining whether a returning user is signed in.
 #[derive(Default)]
 pub struct StartupStatusCache {
@@ -243,7 +243,7 @@ impl AppState {
 pub struct InitializedState {
     pub local_inference: LocalInference,
     pub sqlite_pool: SqlitePool,
-    pub apple_keychain_manager: AppleKeychainManager,
+    pub password_manager: PasswordManager,
     pub smtp_relay_url: String,
     pub smtp_transport_client: SmtpTransport,
     pub llm_agent: tokio::sync::RwLock<Option<Agent<Email>>>,

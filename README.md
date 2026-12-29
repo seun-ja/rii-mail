@@ -176,9 +176,11 @@ src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/RiiMail_0.1.0_x86_64.dmg
 
 The generated DMG contains a `RiiMail.app` bundle signed with the persistent local identity `RiiMail Self-Signed Code Signing`; the DMG disk image container itself is not signed. Set up the identity on a developer/build Mac using [macOS code signing](docs/macos-code-signing.md). This self-signed certificate is not an Apple Developer ID and is not notarized; it does not provide Apple/Gatekeeper trust outside machines that explicitly trust it.
 
-### macOS mail notifications
+### Mail notifications
 
 While RiiMail is running, clicking a new-mail notification (or its **Open** action) brings the window forward and opens that exact inbox message from the local cache. Search is cleared and Inbox is selected so the message is visible. Notifications from a previous login session are ignored; opening notifications after quitting or restarting the app is not supported yet.
+
+On Linux, notification activation depends on the desktop notification service supporting Freedesktop notification actions. The message body click and **Open** action are handled when the service reports them.
 
 Development notifications use Terminal's identity; enable notifications for **Terminal** in macOS System Settings when testing with `npm run dev`. To test RiiMail's own notification identity, install and launch the packaged app. After rebuilding/restarting, trigger a new incoming email rather than clicking a notification from the previous process.
 
@@ -266,7 +268,7 @@ What is covered now:
 - Config file: `config.json`
 - Mail database and cached data: under app data `data/`
 - SQLite uses one normalized schema for every provider; messages are scoped by account and mailbox rather than stored in provider-named tables.
-- Credentials: stored through Apple Keychain integration on macOS
+- Passwords: stored by the `keyring`-backed password manager using the platform's native store
 
 ## Troubleshooting
 
@@ -279,10 +281,10 @@ What is covered now:
   - The frontend intentionally loads paged results first; scroll to load more.
   - If local mailbox data is partially populated and you need a clean re-bootstrap, clear app data and re-login.
 - macOS asks for Keychain access when restarting:
-  - RiiMail stores the email password as a generic Apple Keychain item. macOS controls authorization to read that item; see [Apple’s Keychain item documentation](https://developer.apple.com/documentation/security/keychain-items.md).
+  - The password manager uses `keyring` to store the email password as a generic Apple Keychain item. macOS controls authorization to read that item; see [Apple’s Keychain item documentation](https://developer.apple.com/documentation/security/keychain-items.md).
   - Choose **Always Allow** if you want macOS to remember access for the current app identity. Choosing **Allow** authorizes only the current access attempt, so a later restart can prompt again.
   - Development builds can be more likely to prompt because their executable/signing identity may differ from a packaged, signed release. This is an observed macOS behavior, not a guarantee that release builds will never prompt; verify the packaged build separately.
-  - The Keychain account identifier is normalized to lowercase. If entries already exist for the same email with different casing, quit RiiMail and delete the stale casing variant in Keychain Access, then sign in again.
+  - The password-manager account identifier is normalized to lowercase. If entries already exist for the same email with different casing, quit RiiMail and delete the stale macOS item in Keychain Access, then sign in again.
 
 ## Development Notes
 

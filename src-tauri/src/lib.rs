@@ -27,6 +27,16 @@ use crate::{
     },
 };
 
+#[cfg(target_os = "macos")]
+const SETTINGS_ACCELERATOR: &str = "Cmd+,";
+#[cfg(not(target_os = "macos"))]
+const SETTINGS_ACCELERATOR: &str = "Ctrl+,";
+
+#[cfg(target_os = "macos")]
+const LOGOUT_ACCELERATOR: &str = "Cmd+Shift+L";
+#[cfg(not(target_os = "macos"))]
+const LOGOUT_ACCELERATOR: &str = "Ctrl+Shift+L";
+
 pub mod auth;
 mod config;
 pub mod db;
@@ -167,7 +177,7 @@ pub async fn run() {
             let app_separator_1 = PredefinedMenuItem::separator(app)?;
             let app_separator_2 = PredefinedMenuItem::separator(app)?;
             let settings_item =
-                MenuItem::with_id(app, "settings", "Settings…", true, Some("Cmd+,"))?;
+                MenuItem::with_id(app, "settings", "Settings…", true, Some(SETTINGS_ACCELERATOR))?;
             let app_submenu = Submenu::with_items(
                 app,
                 "RiiMail",
@@ -204,7 +214,7 @@ pub async fn run() {
             )?;
 
             let logout_item =
-                MenuItem::with_id(app, "logout", "Logout", true, Some("Cmd+Shift+L"))?;
+                MenuItem::with_id(app, "logout", "Logout", true, Some(LOGOUT_ACCELERATOR))?;
             let account_submenu = Submenu::with_items(app, "Account", true, &[&logout_item])?;
 
             let menu = Menu::with_items(app, &[&app_submenu, &edit_submenu, &account_submenu])?;

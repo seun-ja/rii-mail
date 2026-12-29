@@ -3,7 +3,7 @@ use async_native_tls::TlsStream;
 use tokio::{net::TcpStream, sync::oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::{auth::AppleKeychainManager, db, error::Error};
+use crate::{auth::PasswordManager, db, error::Error};
 
 #[derive(Debug, Clone, Copy)]
 pub struct RefreshSummary {
@@ -26,7 +26,7 @@ pub enum ImapCommand {
         provider: db::Provider,
         response_channel: tokio::sync::oneshot::Sender<Result<RefreshSummary, String>>,
         username: String,
-        keychain_manager: AppleKeychainManager,
+        password_manager: PasswordManager,
     },
     FetchAttachment {
         mail_box: db::MailBox,
@@ -34,7 +34,7 @@ pub enum ImapCommand {
         part_id: String,
         response_channel: oneshot::Sender<Result<FetchedAttachment, String>>,
         username: String,
-        keychain_manager: AppleKeychainManager,
+        password_manager: PasswordManager,
         cancel_token: CancellationToken,
     },
     SetEmailRead {
@@ -44,7 +44,7 @@ pub enum ImapCommand {
         read: bool,
         response_channel: tokio::sync::oneshot::Sender<Result<(), String>>,
         username: String,
-        keychain_manager: AppleKeychainManager,
+        password_manager: PasswordManager,
     },
 }
 

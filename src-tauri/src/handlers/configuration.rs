@@ -13,7 +13,7 @@ use tokio::{
 };
 
 use crate::{
-    auth::AppleKeychainManager,
+    auth::PasswordManager,
     config::{
         self, smtp_transport_client, Account, AppState, Config, ImapClientConfig, InitStatus,
         StartupStatusCache,
@@ -216,16 +216,16 @@ pub async fn config_setup(
 pub async fn check_app_status(app: tauri::AppHandle) -> Result<InitStatus, Error> {
     // Multiple webview lifecycle events can invoke this command during startup.
     // Keep the guard for the full initialization so only the first request reads
-    // the Keychain and the others reuse its successful result.
+    // the password manager and the others reuse its successful result.
     let startup_status_cache = app.state::<StartupStatusCache>();
     let mut startup_status = startup_status_cache.status.lock().await;
     if let Some(status) = startup_status.as_ref() {
-        tracing::debug!("Returning cached startup status without reading Apple Keychain");
+        tracing::debug!("Returning cached startup status without reading the password manager");
         return Ok(status.clone());
     }
     *startup_status_cache.warning.lock().await = None;
 
-    tracing::debug!("Checking startup status and stored Apple Keychain credentials");
+    tracing::debug!("Checking startup status and stored passwords");
 
     let config_dir = app.path().app_config_dir()?;
     let data_dir = app.path().app_data_dir()?;
@@ -274,7 +274,7 @@ pub async fn check_app_status(app: tauri::AppHandle) -> Result<InitStatus, Error
     };
 
     let app_service_name = app.config().identifier.clone();
-    let apple_keychain_manager = AppleKeychainManager::new(&app_service_name);
+    let password_manager = PasswordManager::new(&app_service_name);
 
     if config.accounts.is_empty() {
         tracing::warn!("Config accounts field is empty, cannot attempt returning user login");
@@ -284,7 +284,7 @@ pub async fn check_app_status(app: tauri::AppHandle) -> Result<InitStatus, Error
     let (login_result_tx, login_result_rx) = oneshot::channel::<Result<(), String>>();
     let username = config.accounts.first().cloned().unwrap_or_default();
 
-    if let Ok(password) = apple_keychain_manager.retrieve_password(&username) {
+    if let Ok(password) = password_manager.retrieve_password(&username) {
         let imap_client_channel_tx = app.state::<ReturningUserImapClientChannelTx>();
 
         let provider = provider_from_imap_server(&config.imap_server_url);
@@ -333,7 +333,7 @@ pub async fn check_app_status(app: tauri::AppHandle) -> Result<InitStatus, Error
         let initialized_state = config::InitializedState {
             local_inference: LocalInference::new(resource_root),
             sqlite_pool,
-            apple_keychain_manager,
+            password_manager,
             smtp_relay_url: config.smtp_relay_url.clone(),
             smtp_transport_client,
             accounts: vec![Account {

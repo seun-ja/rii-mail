@@ -10,7 +10,7 @@ use tauri::Manager as _;
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::{
-    auth::AppleKeychainManager,
+    auth::PasswordManager,
     config::{self, Account, AppState, Config, ImapClientConfig, InitializedState},
     db::{self, Provider},
     error::Error,
@@ -82,10 +82,9 @@ pub async fn login(app: tauri::AppHandle, username: String, password: String) ->
         }
     }
 
-    // TODO: Make it OS agnostic to store credentials securely - for now we only have Apple Keychain implemented, but we can add Windows Credential Manager and Linux Secret Service in the future.
-    // Store credentials securely in Apple Keychain
+    // Store the password with the platform's native password manager.
     initialized_state
-        .apple_keychain_manager
+        .password_manager
         .store_password(&username, &password)?;
 
     let fetch_manager = app.state::<SharedFetchManager>();
@@ -95,7 +94,7 @@ pub async fn login(app: tauri::AppHandle, username: String, password: String) ->
     let initialized_state = config::InitializedState {
         local_inference: initialized_state.local_inference,
         sqlite_pool: initialized_state.sqlite_pool,
-        apple_keychain_manager: initialized_state.apple_keychain_manager,
+        password_manager: initialized_state.password_manager,
         smtp_relay_url: initialized_state.smtp_relay_url,
         smtp_transport_client: initialized_state.smtp_transport_client,
         accounts: vec![Account {
@@ -140,7 +139,7 @@ async fn handle_initialization(
 
     let sqlite_pool = db::init_db(&data_dir, &config.sqlite_db).await?;
 
-    let apple_keychain_manager = AppleKeychainManager::new(app_service_name);
+    let password_manager = PasswordManager::new(app_service_name);
 
     let username = config.accounts.first().cloned().unwrap_or_default();
     db::ensure_account(&sqlite_pool, &username, None, provider.as_ref()).await?;
@@ -151,7 +150,7 @@ async fn handle_initialization(
     let initialized_state = config::InitializedState {
         local_inference: LocalInference::new(resource_root.to_path_buf()),
         sqlite_pool,
-        apple_keychain_manager,
+        password_manager,
         smtp_relay_url: config.smtp_relay_url.clone(),
         smtp_transport_client,
         accounts: vec![Account {

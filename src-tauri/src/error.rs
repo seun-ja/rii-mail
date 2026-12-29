@@ -38,14 +38,9 @@ pub enum Error {
     #[error("authentication error: {0}")]
     Authentication(String),
 
-    /// Keychain error: an error occurred while accessing the Apple keychain.
-    #[error("keychain error: {0}")]
-    #[cfg(target_os = "macos")]
-    Keychain(#[from] security_framework::base::Error),
-    /// Keychain error: Apple Keychain is only supported on macOS.
-    #[error("keychain error: {0}")]
-    #[cfg(not(target_os = "macos"))]
-    Keychain(String),
+    /// Credential-store error: an error occurred while accessing the platform keyring.
+    #[error("credential-store error: {0}")]
+    Keyring(#[from] keyring::Error),
     /// Byte conversion error: an error occurred while converting bytes to a string.
     #[error("byte conversion error: {0}")]
     ByteConversion(#[from] std::string::FromUtf8Error),
@@ -87,7 +82,7 @@ impl Serialize for Error {
             Error::ImapCommandChannelSend(e) => ("ImapCommandChannelSend", e.to_string()),
             Error::Authentication(e) => ("Authentication", e.to_string()),
 
-            Error::Keychain(e) => ("Keychain", e.to_string()),
+            Error::Keyring(e) => ("Keyring", e.to_string()),
             Error::ByteConversion(e) => ("ByteConversion", e.to_string()),
             Error::OneShotRecv(e) => ("OneShotRecv", e.to_string()),
             Error::ThreadCancel => ("ThreadCancel", self.to_string()),

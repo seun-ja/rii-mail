@@ -46,7 +46,7 @@ The active backend is responsible for:
 - establishing IMAP connections
 - fetching and caching emails into SQLite
 - exposing mailbox fetch/refresh commands to the frontend
-- securely retrieving/storing passwords through Apple Keychain on macOS
+- securely storing/retrieving passwords through the `keyring`-backed password manager and native platform stores
 - sending outbound emails through SMTP
 - generating email drafts through the in-process LLM agent
 - rating emails for spam/phishing using a local llm model
@@ -243,7 +243,7 @@ Current behavior:
   - resize window to compact auth mode
   - return `InitStatus::Setup`
 - if config exists:
-  - try to retrieve password from Apple Keychain for the first account in `config.accounts`
+  - try to retrieve the password through the password manager for the first account in `config.accounts`
 - if no stored password is found:
   - resize to compact auth mode
   - return `InitStatus::Login(None)`
@@ -277,7 +277,7 @@ Current login flow:
 5. initialize backend state via `handle_initialization(...)`
 6. send `ImapClientConfig` to the worker over the first-time login channel
 7. await a oneshot login result from the worker
-8. on success, store password in Apple Keychain
+8. on success, store the password through the password manager
 9. create a fresh logout cancellation token hierarchy
 10. send `ImapCommand::FetchEmails(MailBox::Inbox, provider, fetch_token)`
 11. build `AppState::Initialized(...)`
@@ -289,7 +289,7 @@ This helper creates the initialized service set:
 
 - provider from IMAP host
 - SQLite pool
-- Apple Keychain manager
+- password manager backed by `keyring`
 - SMTP transport with current credentials
 - LLM email-generation agent
 - account list (currently one active account)
@@ -973,7 +973,7 @@ The frontend listens for that event and redirects to `/login.html`.
 1. user submits username/password
 2. `login` initializes services
 3. worker authenticates two IMAP sessions
-4. backend stores password in Apple Keychain
+4. backend stores the password through the password manager
 5. backend sends initial Inbox fetch command
 6. fetcher starts Inbox + concurrent Sent bootstrap, followed by Spam bootstrap on the background session
 7. first pages land in SQLite
@@ -985,7 +985,7 @@ The frontend listens for that event and redirects to `/login.html`.
 
 1. app starts
 2. `check_app_status` finds config
-3. backend retrieves password from Apple Keychain
+3. backend retrieves the password through the password manager
 4. worker authenticates IMAP in background
 5. initialized state is restored
 6. window is expanded and app enters signed-in mode
@@ -1014,7 +1014,7 @@ These are important if you want the docs to reflect reality rather than intent.
 ### Current app is effectively single-account
 
 - config stores `accounts: Vec<String>`
-- active runtime behavior uses the first account for keychain lookup and SMTP sender identity
+- active runtime behavior uses the first account for password-manager lookup and SMTP sender identity
 
 ### Auto-refresh scaffolding exists, but manual refresh is the active path
 
@@ -1034,13 +1034,13 @@ These are important if you want the docs to reflect reality rather than intent.
 - local development must use `npm run dev`, which selects the native Apple Silicon or Intel wrapper to stage the same runtime and provide PyO3's link/load environment; invoking `cargo tauri dev` directly can link the debug executable to a machine-local Python
 - macOS 14 is the minimum supported release because of the pinned PyTorch wheels; native Intel package staging, inference, and audit must pass before publishing an Intel DMG
 
-### macOS matters for stored credentials
+### Password management
 
-- Apple Keychain integration is the active secure-storage mechanism
-- the code explicitly documents non-macOS support as not implemented in the same way
+- The password manager uses the `keyring` crate's native platform backends: Apple Keychain on macOS, the native credential store on Windows, and Secret Service on Linux.
+- Password-manager availability depends on the platform and, on Linux, a running Secret Service implementation.
 - Keychain item access is authorized by macOS. The prompt choice matters: **Allow** grants the current request, while **Always Allow** records approval for the current app identity.
 - Unsigned development builds may prompt more often than a packaged, signed app because macOS can treat their executable/signing identity differently. Validate this behavior on the final signed build; do not assume it will be identical to development.
-- The generic-password account identifier is canonicalized to ASCII lowercase before reads, writes, and deletes. This prevents casing-only duplicates such as `USER@example.com` and `user@example.com`; stale existing entries should be removed manually in Keychain Access.
+- Account identifiers are canonicalized to ASCII lowercase before reads, writes, and deletes. This prevents casing-only duplicates such as `USER@example.com` and `user@example.com`. On macOS, stale generic-password items can be removed manually in Keychain Access.
 
 ---
 

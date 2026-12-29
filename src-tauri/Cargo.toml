@@ -19,7 +19,7 @@ tauri-build = { version = "2", features = [] }
 cc = "1"
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api"] }
+tauri = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 serde = { version = "1", features = ["derive"] }
@@ -66,6 +66,11 @@ rig-core = "0.33.0"
 schemars = "1.2.1"
 tauri-plugin-notification = "2"
 
+keyring = { version = "4.2.0", features = ["apple-native-keyring-store", "windows-native-keyring-store", "dbus-secret-service-keyring-store"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = { version = "4", default-features = false, features = ["z"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3.7.0"
+tauri = { version = "2", features = ["macos-private-api"] }
 mac-notification-sys = "=0.6.15"

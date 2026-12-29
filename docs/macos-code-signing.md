@@ -260,8 +260,10 @@ The Keychain test used the existing service name
 `riimail-keychain-audit@example.com`. A temporary generic-password item was
 provisioned without adding or modifying a real-user item. Version A retrieved
 that test credential. Version B replaced version A under `/Applications` and
-retrieved the unchanged credential. Both launch logs
-contained `Requesting stored password from Apple Keychain` followed by
-`Stored password retrieved from Apple Keychain`. No Keychain authorization
-prompt appeared during this test. The temporary credential was removed after
-the test, and the previous application and configuration were restored.
+retrieved the unchanged credential. The logs from that test contained
+`Requesting stored password from Apple Keychain` followed by
+`Stored password retrieved from Apple Keychain`. The current password manager
+logs `Stored password retrieved` after a successful lookup. No
+Keychain authorization prompt appeared during this test. The temporary
+credential was removed after the test, and the previous application and
+configuration were restored.

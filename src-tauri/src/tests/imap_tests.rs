@@ -1,4 +1,4 @@
-use crate::auth::AppleKeychainManager;
+use crate::auth::PasswordManager;
 use crate::db::{MailBox, Provider};
 use crate::imap::{ImapCommand, RefreshSummary};
 use tokio::sync::oneshot;
@@ -25,7 +25,7 @@ fn imap_command_refresh_emails_variant_preserves_values() {
         provider: Provider::Yahoo,
         response_channel: tx,
         username: "Hello".to_string(),
-        keychain_manager: AppleKeychainManager::new("test"),
+        password_manager: PasswordManager::new("test"),
     };
 
     match cmd {
@@ -49,7 +49,7 @@ fn imap_command_set_email_read_variant_preserves_values() {
         read: true,
         response_channel: tx,
         username: "user@example.com".to_string(),
-        keychain_manager: AppleKeychainManager::new("test"),
+        password_manager: PasswordManager::new("test"),
     };
 
     match cmd {

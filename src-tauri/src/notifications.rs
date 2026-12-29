@@ -4,7 +4,7 @@ use std::{
 };
 
 use arc_swap::ArcSwap;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use tauri::Emitter as _;
 use tauri::Manager as _;
 
@@ -42,7 +42,7 @@ pub(crate) fn current_session(
                 .first()
                 .is_some_and(|account| &account.provider == provider) =>
         {
-            Some(Arc::downgrade(session))
+            Some(Arc::downgrade(&session))
         }
         _ => None,
     }
@@ -50,7 +50,7 @@ pub(crate) fn current_session(
 
 fn is_current_session(app: &tauri::AppHandle, session: &Arc<InitializedState>) -> bool {
     let state = app.state::<ArcSwap<AppState>>();
-    matches!(state.load().as_ref(), AppState::Initialized(current) if Arc::ptr_eq(current, session))
+    matches!(state.load().as_ref(), AppState::Initialized(current) if Arc::ptr_eq(&current, session))
 }
 
 #[tauri::command]
@@ -91,7 +91,7 @@ pub(crate) async fn take_notification_email(
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn notification_clicked(app: tauri::AppHandle, target: NotificationTarget) {
     let Some(session) = target.session.upgrade() else {
         return;
@@ -125,6 +125,11 @@ fn notification_clicked(app: tauri::AppHandle, target: NotificationTarget) {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn notification_action_requests_open(action: &str) -> bool {
+    matches!(action, "default" | "open")
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn show_new_mail(
     app: &tauri::AppHandle,
@@ -141,6 +146,73 @@ pub(crate) fn show_new_mail(
     };
     if let Err(error) = app.run_on_main_thread(move || macos::show(callback_app, target, subject)) {
         tracing::warn!(?error, uid, "Failed to schedule mail notification");
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn show_new_mail(
+    app: &tauri::AppHandle,
+    session: Weak<InitializedState>,
+    provider: Provider,
+    uid: u32,
+    subject: String,
+) {
+    use notify_rust::{Notification, NotificationResponse};
+
+    let target = NotificationTarget {
+        uid,
+        provider,
+        session,
+    };
+    let callback_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match Notification::new()
+            .summary("New Mail")
+            .body(&subject)
+            .action("open", "Open")
+            .show_async()
+            .await
+        {
+            Ok(notification) => {
+                notification
+                    .wait_for_action_async(|response| {
+                        let action = match response {
+                            NotificationResponse::Default => "default",
+                            NotificationResponse::Action(action) => action,
+                            NotificationResponse::Reply(_) | NotificationResponse::Closed(_) => {
+                                return;
+                            }
+                        };
+                        if notification_action_requests_open(action) {
+                            notification_clicked(callback_app, target);
+                        }
+                    })
+                    .await;
+            }
+            Err(error) => {
+                tracing::warn!(?error, uid, "Failed to send Linux mail notification");
+            }
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn show_new_mail(
+    app: &tauri::AppHandle,
+    _session: Weak<InitializedState>,
+    _provider: Provider,
+    _uid: u32,
+    subject: String,
+) {
+    use tauri_plugin_notification::NotificationExt as _;
+    if let Err(error) = app
+        .notification()
+        .builder()
+        .title("New Mail")
+        .body(subject)
+        .show()
+    {
+        tracing::warn!(?error, "Failed to send mail notification");
     }
 }
 
@@ -335,22 +407,19 @@ mod macos {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn show_new_mail(
-    app: &tauri::AppHandle,
-    _session: Weak<InitializedState>,
-    _provider: Provider,
-    _uid: u32,
-    subject: String,
-) {
-    use tauri_plugin_notification::NotificationExt as _;
-    if let Err(error) = app
-        .notification()
-        .builder()
-        .title("New Mail")
-        .body(subject)
-        .show()
-    {
-        tracing::warn!(?error, "Failed to send mail notification");
+#[cfg(test)]
+mod notification_action_tests {
+    use super::notification_action_requests_open;
+
+    #[test]
+    fn body_and_open_action_activate_the_notification_target() {
+        assert!(notification_action_requests_open("default"));
+        assert!(notification_action_requests_open("open"));
+    }
+
+    #[test]
+    fn unrelated_actions_do_not_activate_the_notification_target() {
+        assert!(!notification_action_requests_open("dismiss"));
+        assert!(!notification_action_requests_open("__closed"));
     }
 }

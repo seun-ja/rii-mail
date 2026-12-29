@@ -1,4 +1,7 @@
 {
+  "app": {
+    "macOSPrivateApi": true
+  },
   "bundle": {
     "resources": {
       "../packaging/macos-arm64/build/local-model/": "local-model/",
