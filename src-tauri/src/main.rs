@@ -45,7 +45,7 @@ fn local_inference_resource_root(executable_dir: &Path) -> PathBuf {
         if installed_resources.join("python").is_dir() {
             return installed_resources;
         }
-        return executable_dir.join("../lib/RiiMail");
+        executable_dir.join("../lib/RiiMail")
     }
 
     #[cfg(not(target_os = "linux"))]
