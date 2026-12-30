@@ -1,4 +1,7 @@
 {
+  "app": {
+    "macOSPrivateApi": true
+  },
   "bundle": {
     "targets": ["deb", "appimage"],
     "resources": {
