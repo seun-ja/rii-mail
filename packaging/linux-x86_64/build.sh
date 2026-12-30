@@ -30,7 +30,7 @@ cargo tauri build \
     --verbose \
     --target "$TARGET" \
     --bundles deb \
-    --config tauri.linux.conf.json
+    --config tauri.linux.bundle.conf.json
 
 DEB_DIR="$BUNDLE_DIR/deb"
 DEB=$(find "$DEB_DIR" -maxdepth 1 -type f -name '*.deb' -print -quit)

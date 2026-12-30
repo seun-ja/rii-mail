@@ -121,7 +121,7 @@ Runtime inputs are tracked in:
 - `packaging/macos-arm64/requirements.txt` and `packaging/macos-intel/requirements.txt`
 - `packaging/linux-x86_64/runtime.lock.json` and `packaging/linux-x86_64/requirements.txt`
 - `src-tauri/tauri.macos.arm64.conf.json` and `src-tauri/tauri.macos.intel.conf.json`
-- `src-tauri/tauri.linux.conf.json`
+- `src-tauri/tauri.linux.conf.json` and `src-tauri/tauri.linux.bundle.conf.json`
 
 ## Environment Variables
 
