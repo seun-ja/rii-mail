@@ -46,6 +46,9 @@ packaging/macos-arm64/build.new/
 packaging/macos-intel/.cache/
 packaging/macos-intel/build/
 packaging/macos-intel/build.new/
+packaging/linux-x86_64/.cache/
+packaging/linux-x86_64/build/
+packaging/linux-x86_64/build.new/
 .riimail-signing/
 *.p12
 *.pfx

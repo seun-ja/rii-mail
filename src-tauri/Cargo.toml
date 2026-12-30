@@ -1,6 +1,6 @@
 [package]
 name = "riimail"
-version = "0.2.1"
+version = "0.2.3"
 description = "Personal Email Client"
 authors = ["Aminu Oluwaseun Joshua @seun-ja"]
 edition = "2021"
@@ -66,6 +66,11 @@ rig-core = "0.33.0"
 schemars = "1.2.1"
 tauri-plugin-notification = "2"
 
+keyring = { version = "4.2.0", features = ["apple-native-keyring-store", "windows-native-keyring-store"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = { version = "4", default-features = false, features = ["z"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3.7.0"
+tauri = { version = "2", features = ["macos-private-api"] }
 mac-notification-sys = "=0.6.15"

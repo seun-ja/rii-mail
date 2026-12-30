@@ -115,10 +115,10 @@ pub(crate) fn is_imap_connection_error(error: &Error) -> bool {
 
 async fn reconnect_imap_session(
     username: &str,
-    keychain_manager: &auth::AppleKeychainManager,
+    password_manager: &auth::PasswordManager,
     imap_endpoint: Option<&(String, u16)>,
 ) -> Result<SharedImapSession, Error> {
-    let password = keychain_manager.retrieve_password(username)?;
+    let password = password_manager.retrieve_password(username)?;
     let (server, port) = imap_endpoint
         .ok_or_else(|| Error::Other("IMAP endpoint is not initialized".to_string()))?;
     let client = init_imap_client(server, *port).await?;
@@ -127,9 +127,7 @@ async fn reconnect_imap_session(
     Ok(Arc::new(Mutex::new(session)))
 }
 
-fn reconnect_account(
-    app: &tauri::AppHandle,
-) -> Result<(String, auth::AppleKeychainManager), Error> {
+fn reconnect_account(app: &tauri::AppHandle) -> Result<(String, auth::PasswordManager), Error> {
     let state = app.state::<ArcSwap<AppState>>();
     let current_state = state.load();
     let initialized = match current_state.as_ref() {
@@ -146,15 +144,15 @@ fn reconnect_account(
         .map(|account| account.email.clone())
         .ok_or_else(|| Error::Other("No email account is configured".to_string()))?;
 
-    Ok((username, initialized.apple_keychain_manager.clone()))
+    Ok((username, initialized.password_manager.clone()))
 }
 
 async fn reconnect_periodic_session(
     app: &tauri::AppHandle,
     imap_endpoint: Option<&(String, u16)>,
 ) -> Result<SharedImapSession, Error> {
-    let (username, keychain_manager) = reconnect_account(app)?;
-    reconnect_imap_session(&username, &keychain_manager, imap_endpoint).await
+    let (username, password_manager) = reconnect_account(app)?;
+    reconnect_imap_session(&username, &password_manager, imap_endpoint).await
 }
 
 async fn refresh_periodic_mailbox(
@@ -502,7 +500,7 @@ pub async fn worker(
                             part_id,
                             response_channel,
                             username,
-                            keychain_manager,
+                            password_manager,
                             cancel_token,
                         } => {
                             let request = async {
@@ -523,7 +521,7 @@ pub async fn worker(
                                     Err(error) if is_imap_connection_error(&error) => {
                                         let new_session = reconnect_imap_session(
                                             &username,
-                                            &keychain_manager,
+                                            &password_manager,
                                             imap_endpoint.as_ref(),
                                         )
                                         .await?;
@@ -558,7 +556,7 @@ pub async fn worker(
                             read,
                             response_channel,
                             username,
-                            keychain_manager,
+                            password_manager,
                         } => {
                             let result = async {
                                 let session = initialized_session
@@ -588,7 +586,7 @@ pub async fn worker(
                                         );
                                         let new_session = reconnect_imap_session(
                                             &username,
-                                            &keychain_manager,
+                                            &password_manager,
                                             imap_endpoint.as_ref(),
                                         )
                                         .await?;
@@ -635,7 +633,7 @@ pub async fn worker(
                                 tracing::error!(?undelivered, "Failed sending read-state result");
                             }
                         }
-                        ImapCommand::RefreshEmails{mail_box, provider, response_channel: login_result_tx, username, keychain_manager} => {
+                        ImapCommand::RefreshEmails{mail_box, provider, response_channel: login_result_tx, username, password_manager} => {
                             let Some(session) = initialized_session.clone() else {
                                 let message = "RefreshEmails failed: IMAP session is not initialized";
                                 tracing::warn!("{message}");
@@ -670,7 +668,7 @@ pub async fn worker(
 
                                     match reconnect_imap_session(
                                         &username,
-                                        &keychain_manager,
+                                        &password_manager,
                                         imap_endpoint.as_ref(),
                                     )
                                     .await

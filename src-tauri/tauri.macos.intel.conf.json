@@ -1,4 +1,7 @@
 {
+  "app": {
+    "macOSPrivateApi": true
+  },
   "bundle": {
     "resources": {
       "../packaging/macos-intel/build/local-model/": "local-model/",

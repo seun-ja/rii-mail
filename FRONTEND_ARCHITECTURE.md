@@ -38,7 +38,7 @@
 - Use React.memo, useCallback, and virtualization for long lists.
 
 ## Security & Privacy
-- Keep credentials out of front-end storage — rely on backend `Apple Keychain` management.
+- Keep credentials out of front-end storage — rely on the backend password manager, which uses `keyring` to access native platform stores.
 - Sanitize all HTML from backend before rendering; use a secure renderer or sanitized innerHTML.
 - IPC least-privilege: expose only minimal Tauri commands; validate inputs server-side.
 - Apply CSP and disable risky eval-like functions in web views.
@@ -56,7 +56,7 @@
 
 ## CI / CD / Releases
 - CI steps: lint → typecheck → unit tests → contract checks → E2E smoke → build.
-- Package with Tauri for macOS; sign and notarize macOS builds for production distribution.
+- Package with Tauri for macOS and Linux `.deb` (using the Ubuntu 22.04 amd64 Docker image); apply code signing and notarization only to macOS releases.
 - Semantic versioning and automated changelogs (semantic-release).
 
 ## Observability

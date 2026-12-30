@@ -100,7 +100,7 @@ async fn load_attachment_data(
     mailbox: &MailBox,
     metadata: &AttachmentRecord,
 ) -> Result<Vec<u8>, Error> {
-    let (provider, pool, username, keychain_manager) = {
+    let (provider, pool, username, password_manager) = {
         let state = app.state::<ArcSwap<AppState>>();
         let current_state = state.load();
         let initialized = current_state.state();
@@ -108,7 +108,7 @@ async fn load_attachment_data(
             initialized.accounts[0].provider.clone(),
             initialized.sqlite_pool.clone(),
             initialized.accounts[0].email.clone(),
-            initialized.apple_keychain_manager.clone(),
+            initialized.password_manager.clone(),
         )
     };
     let cache_root = app.path().app_cache_dir()?;
@@ -137,7 +137,7 @@ async fn load_attachment_data(
         part_id: metadata.section.clone(),
         response_channel: response_tx,
         username,
-        keychain_manager,
+        password_manager,
         cancel_token,
     })?;
     let fetched = response_rx
@@ -268,7 +268,7 @@ pub async fn refresh_emails_handler(
         provider: provider.clone(),
         response_channel: fetch_update_tx,
         username: initialized.accounts[0].email.clone(),
-        keychain_manager: initialized.apple_keychain_manager.clone(),
+        password_manager: initialized.password_manager.clone(),
     })?;
 
     match fetch_update_rx.await? {
@@ -402,7 +402,7 @@ pub async fn set_email_read(
         read,
         response_channel: response_tx,
         username: initialized.accounts[0].email.clone(),
-        keychain_manager: initialized.apple_keychain_manager.clone(),
+        password_manager: initialized.password_manager.clone(),
     })?;
 
     response_rx
