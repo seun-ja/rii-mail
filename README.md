@@ -63,9 +63,19 @@ cargo install tauri-cli
 
 On macOS, ensure Xcode Command Line Tools are installed.
 
+Native Linux development is supported on x86_64 with Ubuntu 22.04 or newer. Install the Tauri system dependencies on the development machine:
+
+```bash
+sudo apt-get install build-essential curl wget file libxdo-dev libssl-dev \
+  libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev \
+  libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+```
+
+Native Linux development also needs Rust, the Tauri CLI, Node.js, and Python 3.10 or newer. Linux package builds use the Docker workflow below. A running Secret Service implementation (for example, GNOME Keyring) is needed to store email passwords.
+
 ### Local inference runtime
 
-The macOS Apple Silicon and Intel releases are self-contained. Each app bundle includes:
+The macOS and Linux releases are self-contained. Each app bundle includes:
 
 - the classification model from `local-model/`
 - `llm/local_inference.py`
@@ -75,6 +85,8 @@ The macOS Apple Silicon and Intel releases are self-contained. Each app bundle i
 Users do **not** need Homebrew, Python, a virtualenv, Python packages, or network access for local spam/phishing inference. At startup, RiiMail replaces inherited Python environment variables, initializes only the bundled runtime, restricts `sys.path` to app resources, enables Hugging Face offline mode, and rejects `torch` or `transformers` imports outside the app bundle.
 
 Separate Apple Silicon (`arm64`) and Intel (`x86_64`) DMGs target macOS 14 or newer because the pinned PyTorch wheels have a macOS 14 deployment target. Each package must be built natively on its target architecture; the embedded Python and PyTorch wheels are not cross-compilable.
+
+Linux x86_64 packages include a checksum-pinned Python 3.12 runtime and CPU-only PyTorch wheel. They target Ubuntu 22.04+ (glibc 2.35 or newer) and are built in an Ubuntu 22.04 amd64 Docker container. On Apple Silicon, Docker runs the x86_64 container under emulation, which can make builds slower.
 
 #### Download the local model
 
@@ -107,7 +119,9 @@ Runtime inputs are tracked in:
 
 - `packaging/macos-arm64/runtime.lock.json` and `packaging/macos-intel/runtime.lock.json`
 - `packaging/macos-arm64/requirements.txt` and `packaging/macos-intel/requirements.txt`
+- `packaging/linux-x86_64/runtime.lock.json` and `packaging/linux-x86_64/requirements.txt`
 - `src-tauri/tauri.macos.arm64.conf.json` and `src-tauri/tauri.macos.intel.conf.json`
+- `src-tauri/tauri.linux.conf.json`
 
 ## Environment Variables
 
@@ -139,7 +153,7 @@ From the project root:
 npm run dev
 ```
 
-This selects `packaging/macos-arm64/dev.sh` on Apple Silicon or `packaging/macos-intel/dev.sh` on an Intel Mac. The wrapper prepares or reuses the matching pinned Python runtime, configures PyO3 to link against its `libpython3.12.dylib`, exposes that dylib to the debug executable, and then starts `cargo tauri dev --no-watch`. The first run downloads the runtime and pinned wheels; later runs reuse the staged files. You can explicitly use `npm run dev:macos-arm64` or `npm run dev:macos-intel` when needed.
+This selects the native wrapper for macOS arm64/x86_64 or Linux x86_64. The wrapper prepares or reuses the pinned Python runtime, configures PyO3 and the dynamic-library search path, and starts `cargo tauri dev`. The first run downloads the runtime and pinned wheels; later runs reuse the staged files. Use `npm run dev:linux`, `npm run dev:macos-arm64`, or `npm run dev:macos-intel` to select a platform explicitly.
 
 Use `npm run dev` rather than invoking `cargo tauri dev` directly. The direct Cargo command does not provide the PyO3 link configuration and can produce a debug executable linked to Homebrew or another machine-local Python installation.
 
@@ -170,11 +184,57 @@ Relative output paths are resolved from the project root. The first build downlo
 Default output:
 
 ```text
-src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/RiiMail_0.1.0_aarch64.dmg
-src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/RiiMail_0.1.0_x86_64.dmg
+src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/RiiMail_0.2.3_aarch64.dmg
+src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/RiiMail_0.2.3_x86_64.dmg
 ```
 
 The generated DMG contains a `RiiMail.app` bundle signed with the persistent local identity `RiiMail Self-Signed Code Signing`; the DMG disk image container itself is not signed. Set up the identity on a developer/build Mac using [macOS code signing](docs/macos-code-signing.md). This self-signed certificate is not an Apple Developer ID and is not notarized; it does not provide Apple/Gatekeeper trust outside machines that explicitly trust it.
+
+### Linux packages
+
+The Linux package builder runs inside an Ubuntu 22.04 amd64 Docker container, so you can create the `.deb` from macOS. Download the model first and make sure Docker Desktop or Docker Engine is running.
+
+The build requires a GPG secret key on the host. Install GnuPG if needed (`brew install gnupg` on macOS), create or import a release-signing key, then find its fingerprint:
+
+```bash
+gpg --full-generate-key
+gpg --list-secret-keys --keyid-format long
+```
+
+Set `GPG_SIGNING_KEY` to that key's fingerprint or key ID. The private key remains on the host and is never mounted into Docker.
+
+```bash
+GPG_SIGNING_KEY=YOUR_KEY_FINGERPRINT npm run build:linux
+```
+
+This builds the Ubuntu image if needed, runs the Linux package builder in the container, then signs the `.deb` on the host. The project directory is mounted, so both the package and its ASCII-armored detached signature (`.deb.asc`) are available on your Mac at `src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/`. Build output is streamed to the terminal.
+
+To enter the same container and run or debug the package builder yourself:
+
+```bash
+npm run build:linux:shell
+```
+
+At the container prompt, run:
+
+```bash
+./packaging/linux-x86_64/build.sh
+```
+
+That command creates an unsigned `.deb` for debugging. After leaving the container, sign it on the host:
+
+```bash
+GPG_SIGNING_KEY=YOUR_KEY_FINGERPRINT npm run sign:linux -- \
+  src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/RiiMail_VERSION_amd64.deb
+```
+
+Export the public key to share with recipients:
+
+```bash
+gpg --armor --export YOUR_KEY_FINGERPRINT > riimail-release-public-key.asc
+```
+
+Recipients import that key and verify the package with `gpg --verify RiiMail_VERSION_amd64.deb.asc RiiMail_VERSION_amd64.deb`. Publish the fingerprint through a trusted channel so they can confirm the public key is yours. On a native x86_64 Linux host, `GPG_SIGNING_KEY=YOUR_KEY_FINGERPRINT npm run build:linux:native` builds and signs without Docker. The `.deb` declares GTK/WebKit runtime dependencies and recommends `gnome-keyring`.
 
 ### Mail notifications
 
@@ -202,6 +262,10 @@ npm run test:backend:macos-arm64
 # Intel
 python3 packaging/macos-intel/scripts/prepare-runtime.py
 npm run test:backend:macos-intel
+
+# Linux x86_64
+python3 packaging/linux-x86_64/scripts/prepare-runtime.py
+npm run test:backend
 ```
 
 Run local-provider Rust tests and mocked Python inference tests separately:
@@ -210,6 +274,14 @@ Run local-provider Rust tests and mocked Python inference tests separately:
 npm run test:llm
 npm run test:python
 ```
+
+To validate Linux credential storage, run this from a graphical session with an unlocked Secret Service provider and `python3-dev` installed:
+
+```bash
+npm run test:keyring:linux
+```
+
+The test stores, retrieves, and deletes a unique temporary credential through the same Secret Service backend used by RiiMail.
 
 Run frontend unit tests:
 

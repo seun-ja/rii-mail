@@ -1,6 +1,6 @@
 [package]
 name = "riimail"
-version = "0.2.1"
+version = "0.2.3"
 description = "Personal Email Client"
 authors = ["Aminu Oluwaseun Joshua @seun-ja"]
 edition = "2021"
@@ -19,7 +19,7 @@ tauri-build = { version = "2", features = [] }
 cc = "1"
 
 [dependencies]
-tauri = "2"
+tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-opener = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 serde = { version = "1", features = ["derive"] }
@@ -66,7 +66,7 @@ rig-core = "0.33.0"
 schemars = "1.2.1"
 tauri-plugin-notification = "2"
 
-keyring = { version = "4.2.0", features = ["apple-native-keyring-store", "windows-native-keyring-store", "dbus-secret-service-keyring-store"] }
+keyring = { version = "4.2.0", features = ["apple-native-keyring-store", "windows-native-keyring-store"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify-rust = { version = "4", default-features = false, features = ["z"] }

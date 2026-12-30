@@ -56,7 +56,7 @@
 
 ## CI / CD / Releases
 - CI steps: lint → typecheck → unit tests → contract checks → E2E smoke → build.
-- Package with Tauri for macOS; sign and notarize macOS builds for production distribution.
+- Package with Tauri for macOS and Linux `.deb` (using the Ubuntu 22.04 amd64 Docker image); apply code signing and notarization only to macOS releases.
 - Semantic versioning and automated changelogs (semantic-release).
 
 ## Observability

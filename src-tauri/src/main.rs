@@ -1,5 +1,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if std::env::args().any(|argument| argument == "--self-test-local-inference") {
@@ -7,12 +10,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let executable_dir = executable
             .parent()
             .ok_or("executable does not have a parent directory")?;
-        let packaged_resources = executable_dir
-            .parent()
-            .map(|contents| contents.join("Resources"));
-        let resource_root = packaged_resources
-            .filter(|resources| resources.join("python").is_dir())
-            .unwrap_or_else(|| executable_dir.to_path_buf());
+        let resource_root = local_inference_resource_root(executable_dir);
         let result = riimail_lib::self_test_bundled_inference(&resource_root)
             .await
             .map_err(|error| format!("bundled inference self-test failed: {error}"))?;
@@ -32,4 +30,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     riimail_lib::run().await;
 
     Ok(())
+}
+
+fn local_inference_resource_root(executable_dir: &Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(app_dir) = std::env::var_os("APPDIR") {
+            return PathBuf::from(app_dir).join("usr/lib/RiiMail");
+        }
+        if executable_dir.join("python").is_dir() {
+            return executable_dir.to_path_buf();
+        }
+        let installed_resources = PathBuf::from("/usr/lib/RiiMail");
+        if installed_resources.join("python").is_dir() {
+            return installed_resources;
+        }
+        return executable_dir.join("../lib/RiiMail");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let packaged_resources = executable_dir
+            .parent()
+            .map(|contents| contents.join("Resources"));
+        packaged_resources
+            .filter(|resources| resources.join("python").is_dir())
+            .unwrap_or_else(|| executable_dir.to_path_buf())
+    }
 }

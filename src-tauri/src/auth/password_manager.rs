@@ -53,4 +53,25 @@ mod tests {
             "seun.aminu@example.com"
         );
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an unlocked Linux Secret Service session"]
+    fn linux_secret_service_round_trips_passwords() -> Result<(), crate::error::Error> {
+        let service = format!(
+            "com.seunaminu.riimail.secret-service-test.{}",
+            uuid::Uuid::new_v4()
+        );
+        let account = "secret-service-validation@example.invalid";
+        let password = uuid::Uuid::new_v4().to_string();
+        let manager = PasswordManager::new(&service);
+
+        manager.store_password(account, &password)?;
+        let retrieved = manager.retrieve_password(account);
+        manager.delete_password(account)?;
+
+        assert_eq!(retrieved?, password);
+        assert!(manager.retrieve_password(account).is_err());
+        Ok(())
+    }
 }

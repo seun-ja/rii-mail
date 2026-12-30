@@ -894,7 +894,7 @@ Serializes the selected email and runs it through the initialized local spam-cla
 4. invokes the Python `predict(...)` function through PyO3
 5. parses the returned JSON into `SpamRating`
 
-The local inference agent is initialized as part of login/returning-user startup. The macOS arm64 package includes the model, Python entrypoint, standalone Python 3.12 runtime, and all pinned Python dependencies. `initialize_local_inference()` resolves these assets from the app resource directory, sanitizes inherited Python environment variables, explicitly initializes PyO3, restricts `sys.path` to bundled paths, and validates the origins of `torch` and `transformers`.
+The local inference agent is initialized as part of login/returning-user startup. macOS and Linux packages include the model, Python entrypoint, standalone Python 3.12 runtime, and pinned dependencies. `initialize_local_inference()` resolves these assets from the app resource directory, sanitizes inherited Python environment variables, explicitly initializes PyO3, restricts `sys.path` to bundled paths, and validates the origins of `torch` and `transformers`.
 
 `SpamRating` returns:
 
@@ -1022,7 +1022,7 @@ These are important if you want the docs to reflect reality rather than intent.
 - current code does not fully activate that branch
 - frontend manual refresh is the dependable current behavior
 
-### macOS local inference bundles are self-contained
+### Local inference bundles are self-contained
 
 - the model is not stored in the GitHub repository; builders must download [`seuun/spam-rater-local-model`](https://huggingface.co/seuun/spam-rater-local-model) into the repository-root `local-model/` directory before running or packaging the app
 - use `git clone https://huggingface.co/seuun/spam-rater-local-model local-model` with Git LFS, or `hf download seuun/spam-rater-local-model --local-dir local-model`; verify that `config.json` and `model.safetensors` contain real downloaded data rather than LFS pointers
@@ -1030,14 +1030,18 @@ These are important if you want the docs to reflect reality rather than intent.
 - `packaging/macos-arm64/runtime.lock.json` and `packaging/macos-intel/runtime.lock.json` independently pin native standalone Python archives and SHA-256 checksums
 - their matching `requirements.txt` files pin PyTorch, Transformers, and complete dependency sets without permitting source builds
 - `src-tauri/tauri.macos.arm64.conf.json` and `src-tauri/tauri.macos.intel.conf.json` place `libpython3.12.dylib` in `Contents/Frameworks` and the Python home in `Contents/Resources/python`
+- `packaging/linux-x86_64/runtime.lock.json` pins the Linux x86_64 Python archive; its requirements pin CPU-only PyTorch and all Python dependencies
+- `src-tauri/tauri.linux.conf.json` bundles the Linux Python runtime and model under the Tauri resource directory; the executable uses an `$ORIGIN` runpath to load the bundled `libpython`
+- Linux `.deb` packages target Ubuntu 22.04+ x86_64 and are built in the Ubuntu 22.04 amd64 Docker image with `npm run build:linux`; the host GPG key signs a detached `.asc` signature after the container build, and is never mounted into Docker. Use `npm run build:linux:shell` to enter the container and run the builder manually, then `npm run sign:linux -- <package.deb>` on the host; or use `npm run build:linux:native` on native x86_64 Linux.
 - production runtime initialization does not discover Homebrew, virtualenv, home-directory, or `PATH` Python installations
-- local development must use `npm run dev`, which selects the native Apple Silicon or Intel wrapper to stage the same runtime and provide PyO3's link/load environment; invoking `cargo tauri dev` directly can link the debug executable to a machine-local Python
+- local development must use `npm run dev`, which selects the matching platform wrapper to stage the runtime and configure PyO3's link/load environment; invoking `cargo tauri dev` directly can link the debug executable to a machine-local Python
 - macOS 14 is the minimum supported release because of the pinned PyTorch wheels; native Intel package staging, inference, and audit must pass before publishing an Intel DMG
 
 ### Password management
 
 - The password manager uses the `keyring` crate's native platform backends: Apple Keychain on macOS, the native credential store on Windows, and Secret Service on Linux.
 - Password-manager availability depends on the platform and, on Linux, a running Secret Service implementation.
+- The opt-in Linux Secret Service round-trip test is run with `npm run test:keyring:linux` from a session with an unlocked provider.
 - Keychain item access is authorized by macOS. The prompt choice matters: **Allow** grants the current request, while **Always Allow** records approval for the current app identity.
 - Unsigned development builds may prompt more often than a packaged, signed app because macOS can treat their executable/signing identity differently. Validate this behavior on the final signed build; do not assume it will be identical to development.
 - Account identifiers are canonicalized to ASCII lowercase before reads, writes, and deletes. This prevents casing-only duplicates such as `USER@example.com` and `user@example.com`. On macOS, stale generic-password items can be removed manually in Keychain Access.
